@@ -226,6 +226,17 @@ export function SopNodeDetail({
   const activeFile = activeFileIndex >= 0 ? visibleFiles[activeFileIndex] : null;
   const preview = activeFile ? runArtifact(run, activeFile) : null;
 
+  // When the caller selects a file from an earlier execution, it won't be in
+  // visibleFiles (which is filtered to the current attempt).  Detect this and
+  // switch to the correct attempt so the file becomes visible.
+  useEffect(() => {
+    if (!controlledPreview || !activeFileId || activeFileIndex >= 0) return;
+    const targetFile = own.find(({ id }) => id === activeFileId);
+    if (targetFile?.attempt && targetFile.attempt !== attempt) {
+      setSelectedAttempt(targetFile.attempt);
+    }
+  }, [activeFileId, activeFileIndex]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useLayoutEffect(() => {
     if (shell.current && artifactOpen === null && visibleFiles.length)
       setArtifactOpen(shell.current.clientWidth >= ARTIFACT_COMPACT_WIDTH);

@@ -822,6 +822,37 @@ describe("content and panels", () => {
     expect(screen.getByText("返回节点产物")).toBeInTheDocument();
   });
 
+  test("selecting an earlier attempt's artifact auto-switches to that attempt in the node detail", async () => {
+    // A node has attempt=2 as the latest.  Caller selects file a1 from attempt=1.
+    // The useEffect in SopNodeDetail must detect that a1 is not in visibleFiles
+    // (which starts on attempt=2) and switch selectedAttempt to 1.
+    const rerunRun = {
+      ...run,
+      status: "succeeded",
+      nodes: { n1: { nodeId: "n1", status: "succeeded", output: "完成", attempt: 2 } },
+      artifacts: [
+        { id: "a1", nodeId: "n1", path: "result.md", mediaType: "text/markdown", size: 12, attempt: 1 },
+        { id: "a2", nodeId: "n1", path: "result-2.md", mediaType: "text/markdown", size: 12, attempt: 2 },
+      ],
+    };
+    const { container } = render(
+      <SopRunPanel
+        runs={[rerunRun]}
+        onClose={vi.fn()}
+        embedded
+        selectedNodeId="n1"
+        onSelectNode={vi.fn()}
+        selectedFileId="a1"
+        onSelectFileId={vi.fn()}
+      />,
+    );
+    // After the useEffect fires and sets selectedAttempt=1, preview becomes non-null
+    // and the component switches to the artifact-panel-preview branch.
+    await waitFor(() => {
+      expect(container.querySelector(".artifact-panel-preview")).toBeTruthy();
+    });
+  });
+
   test("shows the node composer under a finished script result", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async (url) => {
