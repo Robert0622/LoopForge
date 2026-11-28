@@ -393,7 +393,11 @@ export function useChat() {
         });
         if (initialPreview) {
           await identityRead;
-          await initialPreview.settled;
+          // Guard against a slow or hung session read blocking the sidebar and
+          // model list indefinitely. If the session transcript hasn't settled
+          // within 6 seconds we release the catalog loads anyway.
+          const previewTimeout = new Promise(resolve => setTimeout(resolve, 6000));
+          await Promise.race([initialPreview.settled, previewTimeout]);
           if (!current) return;
           if (window.parent !== window) {
             // Keep console downloads behind the initial image transfers too.

@@ -1988,4 +1988,35 @@ describe("conversation hooks", () => {
       apiMock.mockImplementation(original);
     }
   });
+
+  test("catalog loads proceed after the initialPreview timeout when the session read hangs", async () => {
+    // A hung ?view=recent response must not block the sidebar and model list
+    // indefinitely. After the 6-second timeout the catalog requests fire anyway.
+    const original = apiMock.getMockImplementation();
+    let projectsCalled = false;
+    let resolveSession;
+    const sessionGate = new Promise((resolve) => { resolveSession = resolve; });
+    apiMock.mockImplementation(async (path, options) => {
+      if (path.endsWith("?view=recent")) return sessionGate;
+      if (path === "/api/projects") { projectsCalled = true; return []; }
+      return original(path, options);
+    });
+    history.replaceState({}, "", "/?session=s1");
+    vi.useFakeTimers();
+    try {
+      const { unmount } = renderHook(() => useChat());
+      // Let the initial microtasks run (auth request fires, session gate blocks).
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(projectsCalled).toBe(false);
+      // Fire the 6-second fallback timer, flushing all resulting microtasks.
+      await act(async () => vi.runAllTimersAsync());
+      expect(projectsCalled).toBe(true);
+      resolveSession({ id: "s1", messages: [] });
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      history.replaceState({}, "", "/");
+      apiMock.mockImplementation(original);
+    }
+  });
 });

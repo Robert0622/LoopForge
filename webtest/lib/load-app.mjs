@@ -194,12 +194,20 @@ class ObserverStub {
   takeRecords() { return []; }
 }
 
-export async function loadApp({ routes = [], hash = '', dispatchReady = true, origin = 'http://127.0.0.1', lang = '' } = {}) {
-  const html = await readFile(path.join(WEB_ROOT, 'index.html'), 'utf8');
+export async function loadApp({ routes = [], hash = '', dispatchReady = true, origin = 'http://127.0.0.1', lang = '', chatSession = '' } = {}) {
+  let html = await readFile(path.join(WEB_ROOT, 'index.html'), 'utf8');
+  if (chatSession) {
+    // Mirror studioFileServer (internal/httpapi/studio.go) for ?chatSession=:
+    // studio modules sit in a template and their stylesheets are inert.
+    html = html.replace('<!-- studio modules -->', '<template id="studioModules">')
+      .replace('<!-- end studio modules -->', '</template>')
+      .replace(/rel="stylesheet" (href="[^"]+" data-studio-view)/g, '$1');
+  }
+  const search = chatSession ? `?chatSession=${encodeURIComponent(chatSession)}` : '';
   const dom = new JSDOM(html, {
     runScripts: 'outside-only',
     pretendToBeVisual: true,
-    url: `${origin}/${hash ? `#${hash.replace(/^#/, '')}` : ''}`,
+    url: `${origin}/${search}${hash ? `#${hash.replace(/^#/, '')}` : ''}`,
   });
   const { window } = dom;
   // boot.js reads the saved language before the app scripts run.
@@ -278,6 +286,37 @@ export async function loadApp({ routes = [], hash = '', dispatchReady = true, or
     return path.join(WEB_ROOT, decodeURIComponent(src.pathname).replace(/^\/+/, ''));
   });
   const context = dom.getInternalVMContext();
+  // Scripts and stylesheets the page adds later (loadStudioModules) do not
+  // load in jsdom. Run them from disk, in order, and record each one.
+  const lateScripts = [];
+  if (chatSession) {
+    const head = window.document.head;
+    const append = head.append.bind(head);
+    let queue = Promise.resolve();
+    head.append = (...nodes) => {
+      append(...nodes);
+      for (const node of nodes) {
+        const src = node.tagName === 'SCRIPT' && node.getAttribute('src');
+        if (!src) continue;
+        queue = queue.then(async () => {
+          const filename = path.join(WEB_ROOT, decodeURIComponent(new URL(src, window.location.href).pathname).replace(/^\/+/, ''));
+          const source = await readFile(filename, 'utf8');
+          lateScripts.push(src);
+          new vm.Script(source, { filename }).runInContext(context);
+          node.onload?.(new window.Event('load'));
+        });
+      }
+    };
+    const rel = Object.getOwnPropertyDescriptor(window.HTMLLinkElement.prototype, 'rel');
+    Object.defineProperty(window.HTMLLinkElement.prototype, 'rel', {
+      configurable: true,
+      get() { return rel.get.call(this); },
+      set(value) {
+        rel.set.call(this, value);
+        window.setTimeout(() => this.onload?.(new window.Event('load')), 0);
+      },
+    });
+  }
   const sources = await Promise.all(files.map((filename) => readFile(filename, 'utf8')));
   for (let index = 0; index < files.length; index += 1) {
     new vm.Script(sources[index], { filename: files[index] }).runInContext(context);
@@ -287,7 +326,7 @@ export async function loadApp({ routes = [], hash = '', dispatchReady = true, or
     window.dispatchEvent(new window.Event('load'));
     await settle();
   }
-  return { dom, window, document: window.document, router, files, context,
+  return { dom, window, document: window.document, router, files, context, lateScripts,
     evaluate: (source) => new vm.Script(source).runInContext(context),
     close: async () => { await settle(6); dom.window.close(); } };
 }
