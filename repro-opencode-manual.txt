@@ -1,0 +1,23 @@
+# Manual reproduction (unfixed main, opencode 1.19.6)
+
+Platform-generated OPENCODE_CONFIG_CONTENT (no limit field):
+{"provider":{"agentflow":{"npm":"@ai-sdk/openai-compatible","name":"AgentFlow",
+"options":{"baseURL":"https://open.bigmodel.cn/api/paas/v4","apiKey":"{env:AGENTFLOW_AGENT_KEY}"},
+"models":{"glm-4-flash-250414":{"name":"glm-4-flash-250414"}}}},
+"model":"agentflow/glm-4-flash-250414","autoupdate":false,"share":"disabled"}
+
+$ echo "回复OK" | opencode run --format json -m agentflow/glm-4-flash-250414
+{"type":"error",...,"error":{"data":{"message":"max_tokens参数非法：限制数值范围[1,16384]",
+"statusCode":400,...,"responseBody":"{\"error\":{\"code\":\"1210\",\"message\":\"max_tokens参数非法：限制数值范围[1,16384]\"}}",
+"metadata":{"url":"https://open.bigmodel.cn/api/paas/v4/chat/completions"}}}}
+
+# Local capture proxy logged the request body:
+max_tokens = 32000 | model = glm-4-flash-250414     (rejected: 400, code 1210)
+
+# Same config plus the fix's limit object ...
+"models":{"glm-4-flash-250414":{"name":"glm-4-flash-250414",
+  "limit":{"context":131072,"output":16384}}}
+
+$ echo "回复OK" | opencode run --format json --thinking -m agentflow/glm-4-flash-250414
+{"type":"text",...,"text":"\nOK",...}      (accepted)
+# capture proxy: max_tokens = 16384 | model = glm-4-flash-250414
