@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -58,6 +59,21 @@ func pinNativeExecutorCLI(ctx context.Context, driver, runID string, executor do
 	}
 	if binary, ok := inventory.BinaryFor(kind); ok {
 		return binary, lease, nil
+	}
+	// Keep the legacy host path when the host still provides the binary: a
+	// run pinned before a managed activation must not switch sources
+	// mid-run, exactly like a runner stays on its own installation.
+	if _, err := exec.LookPath(conversationBinary(kind)); err == nil {
+		return "", nil, lease.Close()
+	}
+	// The pin predates this provider's installation and the host has no
+	// legacy binary either: resolve the provider from the current inventory
+	// while the pin keeps the versions it already has, so the run does not
+	// fail forever once the CLI is installed.
+	if current, readErr := managedcli.ReadInventory(root); readErr == nil {
+		if binary, ok := current.BinaryFor(kind); ok {
+			return binary, lease, nil
+		}
 	}
 	return "", nil, lease.Close()
 }

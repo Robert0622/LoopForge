@@ -40,6 +40,15 @@ func TestExecutorRunnerPinsManagedNativeCLI(t *testing.T) {
 		return binary
 	}
 	runner := NewExecutorRunner()
+	// The legacy run keeps the host binary it started on. Put a real pi on the
+	// host PATH so that contract is exercised against an existing legacy path;
+	// without one, a run pinned to an empty inventory heals into the managed
+	// installation instead of staying on a path that does not exist.
+	host := t.TempDir()
+	if err := os.WriteFile(filepath.Join(host, "pi"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", host+string(os.PathListSeparator)+os.Getenv("PATH"))
 	check := func(driver, runID, binary, want string) {
 		t.Helper()
 		sandbox := &capturingSandbox{workspace: t.TempDir(), driver: driver}
@@ -145,5 +154,67 @@ func TestBwrapUsesCanonicalManagedPathWhenTemporarySymlinkIsHidden(t *testing.T)
 	}
 	if args[0] != binary {
 		t.Fatal("managed CLI path normalization changed the caller's arguments")
+	}
+}
+
+// A run pinned while a provider was still installing must not fail forever on
+// a host without a legacy binary: the pin keeps its own versions, but a
+// provider missing from the pin resolves from the current inventory.
+func TestExecutorRunnerPinnedRunPicksUpLaterProviderInstall(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTFLOW_MANAGED_CLI_ROOT", root)
+	t.Setenv("AGENTFLOW_OPENCODE_BIN", "")
+	// A host with no legacy CLIs: the managed inventory is the only source.
+	t.Setenv("PATH", t.TempDir())
+	current := managedcli.Inventory{}
+	publish := func(provider, version string) string {
+		t.Helper()
+		binary := filepath.Join(root, "providers", provider, version, provider)
+		if err := os.MkdirAll(filepath.Dir(binary), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		current[provider] = managedcli.Installation{Version: version, Binary: binary}
+		data, err := json.Marshal(managedcli.State{Current: current})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "state.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return binary
+	}
+	runner := NewExecutorRunner()
+	invoke := func(runID, kind string) []string {
+		t.Helper()
+		sandbox := &capturingSandbox{workspace: t.TempDir(), driver: "local"}
+		executor := domain.ExecutorDefinition{Kind: kind, Binary: kind}
+		agent := domain.AgentDefinition{ID: "agent"}
+		if _, err := runner.Run(context.Background(), sandbox, "invocation-"+runID, executor, agent, domain.AgentAssetBundle{}, "hello", InvocationOptions{RunID: runID}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return sandbox.argv
+	}
+	pi := publish("pi", "1.5.2")
+	if argv := invoke("run-heal", "pi"); argv[0] != pi {
+		t.Fatalf("pi argv=%v", argv)
+	}
+	// opencode is installed after the run pinned its inventory.
+	opencode := publish("opencode", "1.19.6")
+	if argv := invoke("run-heal", "opencode"); argv[0] != opencode {
+		t.Fatalf("pinned run missing opencode resolved %q, want the installation", argv[0])
+	}
+	// The pin keeps its own versions for providers it already had.
+	newer := publish("pi", "1.6.0")
+	if newer == pi {
+		t.Fatal("test bug: pi version did not change")
+	}
+	if argv := invoke("run-heal", "pi"); argv[0] != pi {
+		t.Fatalf("pinned pi moved: argv=%v", argv)
 	}
 }
