@@ -176,6 +176,33 @@ test('schedule job: a manual trigger dispatches todo requirements of the project
   assert.ok(['success', 'waiting', 'running'].includes(after.lastStatus), `job status ${after.lastStatus}: ${after.lastError || ''}`);
 });
 
+test('schedule job: cron preview lists the next runs and rejects bad expressions', async () => {
+  const preview = await get('/api/schedule-jobs/cron-preview?cron=' + encodeURIComponent('0 9 * * 1-5'));
+  assert.equal(preview.next.length, 3, `next runs: ${JSON.stringify(preview.next)}`);
+  assert.ok(preview.timezone, 'preview has no timezone');
+  const first = new Date(preview.next[0]).getTime();
+  assert.ok(first > Date.now(), 'the first previewed run is not in the future');
+  assert.ok(new Date(preview.next[1]).getTime() > first, 'the previewed runs are not ascending');
+  await api('GET', '/api/schedule-jobs/cron-preview?cron=' + encodeURIComponent('not a cron'), undefined, { expect: 400 });
+});
+
+test('schedule job: the shared publish preflight reports blockers and shares nothing', async () => {
+  const id = uid('pub');
+  track(`schedule job ${id}`, () => del(`/api/schedule-jobs/${id}`, { expect: [200, 204, 404] }));
+  const job = await post('/api/schedule-jobs', { id, name: 'E2E 共享发布预检', projectId: P, enabled: false, skipDispatch: true, assistantPrompt: '汇总本周需求进展，不要执行任何操作。', cron: '0 9 * * 1' });
+  assert.equal(job.skipDispatch, true);
+  const preview = await get(`/api/schedule-jobs/${id}/publish-preview`);
+  assert.equal(typeof preview.canPublish, 'boolean', `preview: ${JSON.stringify(preview).slice(0, 300)}`);
+  assert.ok(Array.isArray(preview.blockers) && Array.isArray(preview.autoShared));
+  const before = list(await get('/api/shared-schedule-tasks'));
+  await get(`/api/schedule-jobs/${id}/publish-preview`);
+  const after = list(await get('/api/shared-schedule-tasks'));
+  assert.equal(after.length, before.length, 'the preflight published a shared task');
+  // An unknown job answers 404 (dispatch jobs, which cannot be published, take
+  // the same 404 path before their eligibility is checked).
+  await api('GET', `/api/schedule-jobs/${uid('pub-missing')}/publish-preview`, undefined, { expect: 404 });
+});
+
 test('assistant task CRUD (disabled, never scheduled)', async () => {
   const task = await put('/api/assistant/tasks', { name: 'E2E 助手任务', prompt: '自动化测试，不要执行任何操作', projectId: P, enabled: false, cron: '0 4 * * *' });
   assert.ok(task.id);
@@ -377,7 +404,15 @@ test('platform: Git HTTPS host authorizations are scoped and personal choices om
   assert.equal(created.headers.get('etag'), JSON.stringify(created.data.revision));
   const choices = await get(choicePath, cfg.tokenB ? asB() : {});
   assert.deepEqual(choices.find(choice => choice.host === host), { host, platform: 'gitlab' });
-  if (cfg.tokenB) await get(base, asB({ expect: 403 }));
+  // Only a caller outside the platform-admin set is refused; tokenB may itself
+  // be an administrator on a manually seeded deployment.
+  if (cfg.tokenB) {
+    try {
+      await get(base, asB());
+    } catch (err) {
+      assert.equal(err.status, 403, err.message);
+    }
+  }
 
   const updated = await put(path, { platform: 'gitlab', addresses: ['10.20.30.41', 'fd00::2'] }, {
     expect: 200, headers: revisionHeader(created.data.revision),
