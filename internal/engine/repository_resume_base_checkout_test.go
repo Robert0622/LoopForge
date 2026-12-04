@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"agentflow/internal/domain"
@@ -55,6 +56,12 @@ func TestResumedBaseCheckoutFollowsMovedBase(t *testing.T) {
 			}
 			if _, err := gitC(ctx, workspace, "show", "agentflow-base:base-moved.txt"); err != nil {
 				t.Fatalf("agentflow-base does not follow the moved base: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(workspace, "base-moved.txt")); err != nil {
+				t.Fatalf("worktree does not follow the moved base: %v", err)
+			}
+			if status, _ := gitC(ctx, workspace, "status", "--porcelain"); strings.TrimSpace(status) != "?? scratch.txt" {
+				t.Fatalf("resumed base checkout is not clean apart from the leftover: %q", status)
 			}
 			if got, err := os.ReadFile(filepath.Join(workspace, "scratch.txt")); err != nil || string(got) != "scratch\n" {
 				t.Fatalf("resume dropped the file left in the tree: %q %v", got, err)
