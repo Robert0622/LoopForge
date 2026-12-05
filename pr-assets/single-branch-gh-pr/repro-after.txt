@@ -1,0 +1,16 @@
+$ git remote set-branches origin '*'          # <- the fix, prepareRepository now runs this right after the clone
++refs/heads/*:refs/remotes/origin/*
+
+$ git push -u origin feature/requirement-1-20261205-1007     # re-push, now writes the tracking ref
+Everything up-to-date
+branch 'feature/requirement-1-20261205-1007' set up to track 'origin/feature/requirement-1-20261205-1007'.
+
+$ git rev-parse --verify refs/remotes/origin/feature/requirement-1-20261205-1007
+7cad8fd9add51eb678d3c2387693d47f35ff60b0
+
+$ git status -sb
+## feature/requirement-1-20261205-1007...origin/feature/requirement-1-20261205-1007
+
+$ gh pr create --title "feat(numkit): add mean" --body-file mr-body.md     # same command, no --head
+Warning: 1 uncommitted change
+https://github.com/Robert0622/loopforge-sweep-20261205-1800/pull/1

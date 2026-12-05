@@ -1,0 +1,23 @@
+$ git clone --progress --no-hardlinks --single-branch --branch main -- <remote> .    # LoopForge prepareRepository workspace clone (main 1bfd9e15)
+Cloning into 'workspace'...
+Receiving objects:  16% (1/6)Receiving objects:  33% (2/6)Receiving objects:  50% (3/6)Receiving objects:  66% (4/6)Receiving objects:  83% (5/6)Receiving objects: 100% (6/6)Receiving objects: 100% (6/6), done.
+
+$ git config --get-all remote.origin.fetch        # what the single-branch clone leaves behind
++refs/heads/main:refs/remotes/origin/main
+
+$ git checkout -B feature/requirement-1-20261205-1007 && echo "function mean(a){...}" >> index.js && git commit -am "feat(numkit): add mean"
+(commit ok)
+
+$ git push -u origin feature/requirement-1-20261205-1007     # the agent pushes exactly like a CLI agent does
+To https://github.com/Robert0622/loopforge-sweep-20261205-1800.git
+ * [new branch]      feature/requirement-1-20261205-1007 -> feature/requirement-1-20261205-1007
+branch 'feature/requirement-1-20261205-1007' set up to track 'origin/feature/requirement-1-20261205-1007'.
+
+$ git rev-parse --verify refs/remotes/origin/feature/requirement-1-20261205-1007     # gh pr create resolves the branch through this ref
+fatal: Needed a single revision
+
+$ git status -sb
+## feature/requirement-1-20261205-1007
+
+$ gh pr create --title "feat(numkit): add mean" --body "repro marker"     # no --head, like the mr node runs it
+aborted: you must first push the current branch to a remote, or use the --head flag

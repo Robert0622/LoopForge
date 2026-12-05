@@ -1,0 +1,13 @@
+$ go test ./internal/engine/ -run TestPrepareRepositoryTracksPushedWorkBranch -count=1   # main 1bfd9e15 (no fix)
+--- FAIL: TestPrepareRepositoryTracksPushedWorkBranch (0.06s)
+    engine_test.go:1062: push -u did not create the remote-tracking ref that gh pr create needs: exit status 128: fatal: Needed a single revision
+FAIL
+FAIL	agentflow/internal/engine	0.125s
+
+$ git switch fix/workspace-single-branch-gh-pr-create    # the fix: git remote set-branches origin '*' after the workspace clone
+
+$ go test ./internal/engine/ -run TestPrepareRepositoryTracksPushedWorkBranch -count=1   # fix branch
+ok  	agentflow/internal/engine	0.124s
+
+$ go test ./internal/engine/ -run 'TestPrepareRepository' -count=1                       # whole family on the fix branch
+ok  	agentflow/internal/engine	0.653s   (1 known env-class identity failure 1:1 on pristine main; passes with the ambient GIT_AUTHOR_*/GIT_COMMITTER_* session env unset)
