@@ -80,6 +80,11 @@ test('a running LOOP stopped at a gate or with a failed step is not counted as r
   assert.equal(app.document.querySelector('#runList [data-id="failed-beside-gate"] .hui-badge').dataset.status, 'failed');
   app.document.querySelector('[data-run-filter="waiting"]').click();
   assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id), ['gate-running'], 'a run with a failed step is not filed as merely awaiting confirmation');
+
+  // The card KPI "N 有节点失败" must open the list of exactly those runs.
+  app.evaluate(`switchView('sops')`);
+  app.document.querySelector('#sopCatalog [data-sop="flow-1"] [data-sop-failing]').click();
+  assert.deepEqual([...app.document.querySelectorAll('#runList .run-card')].map(node=>node.dataset.id).sort(), ['failed-beside-gate','step-failed'], 'the failed-step KPI lists the runs with a failed step');
 });
 
 test('run detail loads logs, telemetry, preview, workspace, evaluation, and child runs', async (t) => {
