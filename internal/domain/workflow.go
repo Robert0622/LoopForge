@@ -44,7 +44,7 @@ type WorkflowNode struct {
 	TaskPrompt string `json:"taskPrompt,omitempty"`
 	// NodePrompt adds execution-specific instructions after the bound role
 	// prompt. Approval nodes keep using TaskPrompt for their human question.
-	NodePrompt   string   `json:"nodePrompt,omitempty"`
+	NodePrompt string `json:"nodePrompt,omitempty"`
 	RequestedBy  string   `json:"requestedBy,omitempty"`
 	RequestID    string   `json:"requestId,omitempty"`
 	ClaimedFiles []string `json:"claimedFiles,omitempty"`
@@ -161,6 +161,7 @@ type WorkflowSharing struct {
 }
 
 type WorkflowDefinition struct {
+	Squad             *AgentSquad           `json:"squad,omitempty"` // run-only roster and turn budget
 	GroupSOPHandoff   *GroupSOPHandoff      `json:"groupSopHandoff,omitempty"`
 	GroupCompletion   *GroupCompletion      `json:"groupCompletion,omitempty"`
 	GroupMembers      []string              `json:"groupMembers,omitempty"`
