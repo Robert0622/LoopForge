@@ -8,7 +8,7 @@ function renderProjectSwitcher(){
   // copy only while it is still the built-in name — once renamed it is user
   // data again, so the i18n-data guard must come back (projectDisplayName
   // uses the same check when deciding whether to translate it at render time).
-  switcher.innerHTML=ordered.map(p=>`<option value="${escapeHTML(p.id)}"${p.id==='welcome'&&(p.name||p.id)==='LoopForge 体验项目'?'':' data-i18n-data'} ${p.id===state.projectFilter?'selected':''}>${escapeHTML(p.key||'PROJECT')} · ${escapeHTML(projectDisplayName(p))}</option>`).join('')||'<option value="">暂无项目</option>';
+  switcher.innerHTML=ordered.map(p=>`<option value="${escapeHTML(p.id)}"${p.id==='welcome'&&(p.name||p.id)==='LoopForge 体验项目'?'':' data-i18n-data'}${p.id===state.projectFilter?' selected':''}>${escapeHTML(p.key||'PROJECT')} · ${escapeHTML(projectDisplayName(p))}</option>`).join('')||'<option value="">暂无项目</option>';
   window.enhanceSelect?.(switcher);
 }
 function renderProjectContext(projectIssues,ready=true){
