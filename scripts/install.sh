@@ -126,6 +126,7 @@ requested_public_url="${LOOPFORGE_PUBLIC_URL:-}"
 [[ ! -e .env || -r .env ]] || fail 'The existing .env is not readable by this user. Use the installation owner or ask an administrator to correct its ownership.'
 bash scripts/configure.sh
 [[ -r .env ]] || fail 'The existing .env is not readable by this user. Use the installation owner or ask an administrator to correct its ownership.'
+preserve_workspace_hostname
 set -a; source .env; set +a
 export LOOPFORGE_BIND="${LOOPFORGE_BIND:-0.0.0.0}"
 if [[ -n "$requested_public_url" ]]; then export LOOPFORGE_PUBLIC_URL="$requested_public_url"; fi
@@ -198,6 +199,7 @@ else
     LOOPFORGE_COMMIT="$(git rev-parse HEAD 2>/dev/null || true)"
     export LOOPFORGE_COMMIT
   fi
+  export LOOPFORGE_BUILD_DATE="${LOOPFORGE_BUILD_DATE:-$(git log -1 --format=%cs 2>/dev/null || true)}"
   # Download MySQL while the platform image builds instead of afterwards.
   docker_access compose pull --quiet --policy missing mysql >/dev/null 2>&1 &
   mysql_pull=$!

@@ -40,7 +40,10 @@ compose() {
 lock_compose_upgrade() {
   (umask 077 && mkdir -p .local)
   # Keep the lock on the shell's file descriptor until the command exits.
-  exec 9>>.local/compose-upgrade.lock
+  # A web upgrade holds the same lock across checkout and the target script.
+  if ! python3 -c 'import os,sys; sys.exit(not os.path.samestat(os.fstat(9), os.stat(".local/compose-upgrade.lock")))' 2>/dev/null; then
+    exec 9>>.local/compose-upgrade.lock
+  fi
   python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null ||
     docker_access_fail 'Could not lock the installation. Wait for any running upgrade to finish and retry.'
 }
@@ -121,6 +124,7 @@ PY
     select_docker_access || docker_access_fail 'Docker is not running, or this user cannot access it.'
     lock_compose_upgrade
     bash scripts/configure.sh --project-credential-key
+    preserve_workspace_hostname
     # An exported empty value would override the configured key in Compose.
     [[ -n "${AGENTFLOW_PROJECT_CREDENTIAL_KEY:-}" ]] || unset AGENTFLOW_PROJECT_CREDENTIAL_KEY
     if offline_install_enabled; then
@@ -157,7 +161,11 @@ PY
     ;;
   logs) compose logs -f "${@:-platform}" ;;
   stop) compose stop "$@" ;;
-  down) compose down --remove-orphans ;;
+  down)
+    select_docker_access || docker_access_fail 'Docker is not running, or this user cannot access it.'
+    preserve_workspace_hostname
+    compose down --remove-orphans
+    ;;
   restart) compose restart platform ;;
   build)
     echo 'The default start uses the published GHCR image (no local build).' >&2

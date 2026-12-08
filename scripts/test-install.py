@@ -49,11 +49,22 @@ class InstallerTests(unittest.TestCase):
         shutil.copyfile(ROOT / 'migrations' / artifact_migration, self.root / 'migrations' / artifact_migration)
         (self.root / 'migrations/seed/001_test.sql').write_text('INSERT IGNORE INTO agents (id) VALUES (1);\n')
         (self.root / 'mock').mkdir()
+        # The Docker group, sudo and Compose plugin cases exercise Linux. The
+        # Docker Desktop case supplies its own Darwin response below.
+        self.executable('uname', '#!/usr/bin/env bash\nif [[ "$1" == -s ]]; then echo Linux; else exec /usr/bin/uname "$@"; fi\n')
         self.executable('docker', '''#!/usr/bin/env bash
 printf '%s %s\\n' "${MOCK_PRIVILEGED:-0}" "$*" >> "$MOCK_LOG"
 if [[ "$1" == info ]]; then
   [[ "${MOCK_USER:-0}" == 0 || "${MOCK_PRIVILEGED:-0}" == 1 || "${MOCK_DIRECT:-0}" == 1 ]]
   exit
+fi
+if [[ "$*" == 'compose --profile platform ps --all --quiet platform' ]]; then
+  [[ -z "${MOCK_WORKSPACE_HOST:-}" ]] || echo container-to-upgrade
+  exit 0
+fi
+if [[ "$1" == inspect && "${@: -1}" == container-to-upgrade ]]; then
+  echo "$MOCK_WORKSPACE_HOST"
+  exit 0
 fi
 if [[ "$*" == 'compose --profile platform config --format json platform' ]]; then
   printf '{"services":{"mysql":{"image":"mysql:8.4"},"platform":{"image":"ghcr.io/example/target:next","environment":{"AGENTFLOW_BROWSER":"%s","AGENTFLOW_BROWSER_IMAGE":"%s"}}}}\\n' "${MOCK_BROWSER_ENABLED:-}" "${MOCK_BROWSER_OVERRIDE:-}"
@@ -156,6 +167,14 @@ exec "$@"
         (self.root / '.env').touch()
         return subprocess.run([self.shell(), 'start.sh', 'pull'], cwd=self.root,
             env=dict(self.environ, **values), text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=15)
+
+    def test_pull_retains_the_existing_workspace_owner_across_recreates(self):
+        for hostname in ('previous-platform', 'replacement-container'):
+            result = self.pull(MOCK_WORKSPACE_HOST=hostname)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        owners = [line for line in (self.root / '.env').read_text().splitlines()
+                  if line.startswith('LOOPFORGE_WORKSPACE_HOSTNAME=')]
+        self.assertEqual(owners, ['LOOPFORGE_WORKSPACE_HOSTNAME=previous-platform'])
 
     def assert_success(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1151,6 +1170,67 @@ class ComposeDownloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaisesRegex(ValueError, 'architecture'):
                 compose_download.download(Path(root) / 'docker-compose', 'unknown', lambda *a, **kw: self.fail('unexpected download'))
+
+
+class WebUpgradeTests(unittest.TestCase):
+    def test_worker_uses_official_history_and_keeps_installation_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
+            tag = 'v1.2.3+20261201'
+            image = 'ghcr.io/tencent/loopforge:1.2.3_20261201'
+            git('init', '-q')
+            git('config', 'user.name', 'Test')
+            git('config', 'user.email', 'test@localhost')
+            (root / 'compose.yaml').write_text('old')
+            git('add', 'compose.yaml')
+            git('commit', '-qm', 'installed release')
+            installed = git('rev-parse', 'HEAD')
+            (root / 'compose.yaml').write_text('main after release')
+            git('commit', '-qam', 'clean clone on main')
+            baseline = git('rev-parse', 'HEAD')
+            (root / 'compose.yaml').write_text('target')
+            (root / 'start.sh').write_text(
+                'test "$1" = pull && python3 -c \'import os,fcntl; assert os.path.samestat(os.fstat(9),os.stat(".local/compose-upgrade.lock")); fcntl.flock(9,fcntl.LOCK_EX|fcntl.LOCK_NB)\'\n')
+            git('add', 'compose.yaml', 'start.sh')
+            git('commit', '-qm', 'target')
+            git('tag', tag)
+            remote = root / '.git' / 'release.git'
+            subprocess.run(['git','clone','--quiet','--bare',str(root),str(remote)],check=True)
+            git('config','url.'+str(remote)+'.insteadOf','https://github.com/Tencent/LoopForge.git')
+            git('checkout', '--quiet', '--detach', baseline)
+            (root / '.env').write_text('installation settings')
+            docker = root / 'docker'
+            docker.write_text('#!/bin/sh\ncase "$*" in\n'
+                              ' *"ps -q platform") echo current-container ;;\n'
+                              ' inspect*) printf \'{"Config":{"Env":["KEY=value"]},"Mounts":[],"HostConfig":{"PortBindings":{"8080/tcp":[{"HostIp":"%s","HostPort":"8090"}]}}}\' "$BIND" ;;\n'
+                              ' *"config --format json") if [ "$(cat)" = old ]; then\n'
+                              '  echo \'{"services":{"platform":{"environment":{"KEY":"value"},"ports":[{"target":8080,"published":"8090","protocol":"tcp","host_ip":"127.0.0.1"}]}}}\'; exit 0; fi\n'
+                              '  printf \'{"services":{"platform":{"image":"%s","environment":{"AGENTFLOW_ISOLATED_IMAGE":"%s"}}}}\' "$PIN" "$PIN" ;;\n'
+                              ' *) exit 1 ;;\nesac\n')
+            docker.chmod(0o755)
+            def worker(pin=image, bind='127.0.0.1'):
+                return subprocess.run([sys.executable, str(ROOT / 'scripts/upgrade-platform.py'),
+                                       installed, tag, 'current-container'],cwd=root,
+                                      env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PIN=pin,BIND=bind),
+                                      capture_output=True,text=True)
+            (root / 'compose.yaml').write_text('local edit')
+            self.assertEqual(worker().returncode,12)
+            git('restore','compose.yaml')
+            self.assertEqual(worker(bind='0.0.0.0').returncode,10)
+            self.assertEqual(worker('custom-image').returncode,10)
+            self.assertEqual(git('rev-parse','HEAD'),baseline)
+            (root / 'local-change').write_text('work')
+            git('add','local-change')
+            git('commit','-qm','private commit')
+            self.assertEqual(worker().returncode,12)
+            git('checkout','--quiet','--detach',baseline)
+            result = worker()
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(git('rev-parse','HEAD'),git('rev-parse',tag))
+            self.assertEqual((root / '.env').read_text(),'installation settings')
+            self.assertEqual(worker().returncode,0)
 
 
 if __name__ == '__main__':

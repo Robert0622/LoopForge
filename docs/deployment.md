@@ -69,12 +69,14 @@ New installations save generated secrets, data paths and explicit overrides in `
 
 Run it as the installation owner, including an ordinary Linux user. If that user cannot access Docker directly, the installer validates sudo and uses `sudo -n docker` consistently for Compose, schema installation and seeds. Before each operation it checks whether sudo credentials expired during a long build, prompting again in a terminal or failing with instructions in unattended mode. It does not require adding the user to the Docker group or logging out. For unattended installations run `sudo -v` first; `LOOPFORGE_YES=1` accepts installation prompts but does not bypass operating-system permissions. Without sudo or Docker access it fails immediately with instructions. Rootless Docker uses its active context's Unix socket; remote Docker contexts need a separately configured deployment because sandbox workspaces are local bind mounts.
 
-`compose.yaml` is the published-image stack and never builds: `./start.sh`, `scripts/install.sh` and a plain `docker compose --profile platform up` all pull the GHCR release pinned there (currently `ghcr.io/tencent/loopforge:0.4.3`). The pin matches the checkout's migrations and seeds, so check out a release tag when you install. Set `LOOPFORGE_IMAGE` (for example to an `@sha256:` digest) only to override it; a value saved in `.env` takes precedence over later pin changes.
+`compose.yaml` is the published-image stack and never builds: `./start.sh`, `scripts/install.sh` and a plain `docker compose --profile platform up` all pull the GHCR release pinned there (currently `ghcr.io/tencent/loopforge:0.4.5`). The pin matches the checkout's migrations and seeds, so check out a release tag when you install. Set `LOOPFORGE_IMAGE` (for example to an `@sha256:` digest) only to override it; a value saved in `.env` takes precedence over later pin changes.
 
-To upgrade, update the checkout first, apply any manual migrations required by the release, then refresh the containers. The Compose upgrade applies sandbox migration 041 before starting the platform when needed. See [Migrating existing sandboxes to inline assets](#migrating-existing-sandboxes-to-inline-assets).
+Open **Settings → Version and updates** to see the installed version, date and release history. The workbench checks the official stable GitHub Release in the background, and **Check for updates** refreshes it on demand. With the official pinned Compose stack, a platform administrator can select **Upgrade to …** when the target supports a direct upgrade from the installed release. Schedule this operation after active jobs finish. A detached worker checks out the official tag and runs the target release's `./start.sh pull`. The page reconnects after the API restarts. The worker retains its exit status and logs in the container named `<compose-project>-platform-upgrade` until the next upgrade.
+
+The worker checks that the checkout is clean and that its `.env` reproduces the running platform's environment, bind mounts and published ports before switching tags. For older installations, custom deployments, or releases requiring operator-run migrations, update the checkout first, apply the manual steps in the tagged release notes, then refresh the containers. The Compose upgrade applies sandbox migration 041 before starting the platform when needed. See [Migrating existing sandboxes to inline assets](#migrating-existing-sandboxes-to-inline-assets).
 
 ```bash
-git fetch --tags && git checkout vX.Y.Z
+git fetch --tags && git checkout "$release_tag"  # set release_tag to the tag shown in the update page
 ./start.sh pull
 ```
 
@@ -125,6 +127,8 @@ Enable **Keep dependency download cache** on a platform-hosted Docker sandbox pr
 
 Pushing a `vX.Y.Z` tag on `main` runs the `release` workflow once the `platform` workflow has passed on that commit. The tagged `compose.yaml` must already pin `loopforge:X.Y.Z`. It publishes `ghcr.io/<owner>/loopforge` as `X.Y.Z`, `X.Y`, `latest` and `sha-<commit>`, smoke-tests the pushed digest with `./start.sh`, and creates the GitHub Release. Forks publish under their own owner; set the GHCR package visibility/access for your team before distributing the image. Images are pulled only when missing by default; use an immutable tag/digest, or set `LOOPFORGE_PULL_POLICY=always` when updating a mutable tag. Existing `.env` values take precedence; change the saved image or URL there when updating an installation. Compose waits for the API's health check with a bounded timeout before installing schema extensions and seeds.
 
+For each new platform release, increment the semantic version: the updater compares semantic versions, so each stable release must use a higher `X.Y.Z` than the release it supersedes. For a stable release, prepend its tag, ISO date and bilingual summary to `internal/platformupdate/releases.json`. Set its optional `upgradeFrom` to the oldest stable version from which the target's Compose scripts handle all required migrations. Omit it when an operator must intervene. Prereleases use `vX.Y.Z-rc.N` and stay off the stable update channel.
+
 On a password-only installation, open the platform and create the first account in the browser. If no administrator is configured, the login page offers this setup step and grants the account platform administration.
 
 During initial setup, restrict the cloud security group or firewall to the operator's IP. Do not expose the first-account setup page to arbitrary Internet clients before the administrator account has been created.
@@ -141,6 +145,8 @@ Enterprise authentication gateways can sign users in by header with `AGENTFLOW_T
 - Without a secret, any request carrying `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is treated as a forwarded client, and its identity headers are ignored. This only protects proxies that add one of those headers: a same-host proxy that passes client headers through without adding them (for example nginx `proxy_pass` without `proxy_set_header X-Forwarded-For`), and any other process on the host, can still sign in as any user. Set the secret whenever header sign-in is on; the platform logs a warning at startup when it is missing.
 
 Browser self-registration is available on password-only installations. SSO counts as configured only when both `AGENTFLOW_SSO_APP_TOKEN` and `AGENTFLOW_SSO_LOGIN_URL` are set. For gateway or SSO sign-in, provision administrators by setting `AGENTFLOW_PLATFORM_ADMINS` to their authenticated login names or by using the operator account command below. On a password installation that sets `AGENTFLOW_PLATFORM_ADMINS`, the browser offers no first-account setup and the listed login names cannot self-register; create those accounts with the operator account command.
+
+The single-host Compose platform keeps a stable hostname so existing conversation and run workspaces remain reachable after container replacement. The installer and `./start.sh pull` retain the current container's hostname in `.env` when upgrading an older installation. For an upgrade managed directly with Docker Compose, record the current platform container's `docker inspect --format '{{.Config.Hostname}}'` value in `LOOPFORGE_WORKSPACE_HOSTNAME` before removing the container. Keep this value with the workspace volume.
 
 ### Project credentials
 
@@ -161,6 +167,18 @@ The Compose deployment mounts the host Docker socket into the platform container
 Docker LOOP nodes using a standard CLI executor first look for the CLI on the sandbox user's PATH. When it is missing, LoopForge uses a shared installation for the platform image where available or runs the same installer as conversation workspaces in the container. The install uses the sandbox's configured proxy, and later nodes in that container reuse the CLI. In-container installation requires a writable filesystem and access to the official package source. Read-only sandboxes can use a CLI from the image or the mounted toolchain. ZCode uses the official executable supplied by the image.
 
 Access to the Docker socket is equivalent to root on the host. Two safeguards follow from that: there is no unisolated sandbox type, so every task the platform runs itself is in a sandbox (the `AGENTFLOW_LOCAL_SANDBOX` setting is gone), and only platform administrators can point a repository at a host source path. Even so, anyone who can run LOOPs can execute code in containers on this host, so only give accounts to people you trust and do not expose the service to untrusted networks. Agent CLIs also apply a bound repository's own configuration as their native rules define, including unattended LOOP runs: `AGENTS.md`/`CLAUDE.md` instructions, `.codebuddy/`, `.claude/settings.json` (hooks and environment) and `.mcp.json` can start commands or MCP servers inside the sandbox. Bind only repositories whose contents you trust. To run without the socket, remove the `docker.sock` volume from `compose.yaml`, then connect a separate Docker-capable worker or execution machine for LOOPs, including the welcome LOOP, which now runs in `generic-docker`.
+
+#### Docker image cache compatibility
+
+Platform cache tags are scoped to the workspace root and database. API and worker processes sharing the same Docker daemon and cache namespace must share the workspace filesystem and its file locks. Use separate Docker daemons for hosts with independent workspace filesystems.
+
+During an upgrade, LoopForge can reuse an image under `agentflow-img-*` by adding a scoped tag. The legacy tag stays available to older Engines and Runners and keeps the image on disk even after the scoped tag is reclaimed. After upgrading all Engines and Runners that use the daemon and letting their old work finish, list the legacy tags on that daemon.
+
+```bash
+docker image ls --filter 'reference=agentflow-img-*:latest' --format '{{.Repository}}:{{.Tag}}'
+```
+
+For each tag to retire, set `image` to the full tag from the list. Run `docker ps -a --filter "ancestor=$image"`. After the check succeeds and shows no containers, run `docker image rm "$image"` to remove the tag. Docker keeps any layers still referenced by a scoped tag or another image.
 
 ### Privileged Docker sandboxes
 
@@ -204,36 +222,6 @@ driver or file system lacks quota support or when Docker uses the containerd
 image store. Other creation errors are reported normally.
 
 Image builds and browser sidecars run separately from the workspace container.
-
-`AGENTFLOW_DOCKER_SANDBOX_MAX_COUNT` caps the number of workspace and isolated
-verification containers on a Docker daemon. The count includes created, running
-and paused containers, including workspaces retained for a failed run. Stopped
-containers do not count. Existing containers can be reused at capacity. A new
-allocation fails the step with a message that the machine is full; retry it after
-other runs finish or release their workspaces. Leave the setting empty or set it to `0` to
-disable the cap. Configure the same cap and `AGENTFLOW_DOCKER_SANDBOX_LOCK_DIR`
-for each LoopForge process that uses the daemon. The lock directory must be
-shared by those processes. Native installs default to `loopforge-docker` under
-the system temporary directory. Compose defaults to `workspaces/.locks` under
-the shared data directory.
-
-### Run artifact storage
-
-Set `AGENTFLOW_ARTIFACT_S3_BUCKET` and `AWS_REGION` to store new run artifacts
-over 1 MiB in a private S3 bucket. Set `AGENTFLOW_ARTIFACT_S3_ENDPOINT` for an
-S3-compatible service that uses path-style addressing, such as MinIO.
-`AGENTFLOW_ARTIFACT_S3_PREFIX` defaults to `loopforge-artifacts`. The SDK uses
-its standard credentials chain. With Compose, `AWS_ACCESS_KEY_ID`,
-`AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` can be supplied in the deployment
-environment. Grant the platform permission to put, get and delete objects under
-the configured prefix.
-
-Configure the same bucket and prefix for all processes using the same database.
-Run permissions still govern uploads and downloads. MySQL keeps each file's
-metadata, previously saved files and new files up to 1 MiB. The run's existing
-per-file size limit remains in effect. When a run is deleted, LoopForge records
-its objects for asynchronous cleanup. Keep the bucket configuration available
-until any stored files and outstanding cleanup records have been migrated.
 
 ### Slow networks: clone and image build limits
 
@@ -331,8 +319,6 @@ In **Execution machines → Connect a new machine**, enter an absolute workspace
 
 With Runner 0.13.3 or later, open **Workspace root** on a connected personal machine's card to change the default for new LOOP and conversation workspaces. The Runner checks that it can write there and saves the setting locally. The saved setting takes effect when the next workspace is allocated and survives restarts. Existing workspaces keep their assigned paths for execution, editing, and snapshot restoration. Both Native and Docker workspaces use these settings. The Native workspace IDE shows the execution machine and lets its owner copy the host path while the workspace is available.
 
-To restrict the Runner's workspace paths, create `allowlist.json` in the directory named by appending `.workspaces` to its state file path. For a default installation this is `~/.agentflow-runner/state.json.workspaces/allowlist.json`. Save a JSON array of absolute directory paths, for example `["/mnt/loopforge-workspaces", "/mnt/loopforge-archive"]`, then restart the Runner. Include the current default and any older workspace roots that people still need to access. The **Workspace root** dialog displays the allowed roots to the machine owner. The allowlist controls the location of Runner-managed workspaces. The selected sandbox controls filesystem access for Agent commands.
-
 SOP deliverables support up to 20 MiB per file. Runner 0.13.0 and later transfer
 declared files separately from the task completion report, so several files
 can be handed off together. Installations with automatic Runner updates
@@ -340,8 +326,6 @@ enabled receive the bundled version after the platform release. Older Runners
 keep their 1 MiB inline upload limit until they update.
 
 The machine owner can select a compatible personal machine for a personal conversation or for a project conversation where they have write access. They can grant other users access through **Settings → Execution machines → Shared projects** for projects where they have write access. Members with write access can select a compatible machine shared with the project. **Use in this project** sets a default for that user and project. Each new turn on another member's machine requires a current grant and project write access for both the machine owner and the sender. Removing a grant clears the saved project defaults that pointed to the machine.
-
-Roles and executable LOOP steps can bind a machine shared with their project. A step's binding overrides its role's, and applies when running in the project that configured it. A LOOP and its nested LOOPs share one workspace, so all effective bindings must agree with each other and with any existing conversation workspace. An explicit machine takes precedence over project defaults and automatic assignment. Preflight reports conflicts and machines that are offline or no longer shared.
 
 Docker workspaces on macOS use a Linux Runner executable for Git credentials and MCP calls. The installer chooses the architecture of the installed macOS Runner, including Intel binaries running under Rosetta. For a universal Runner on Apple Silicon it installs the arm64 helpers and adds the amd64 helpers when available. Foreground starts and the command printed by `--no-start` select the native arm64 slice, including from a Rosetta shell. On Intel Macs the installer installs the amd64 helpers. By default, it places the helpers next to the host binary. A Runner-side `AGENTFLOW_RUNNER_BINARY` template with `{os}` selects the installation and runtime path. To install both helpers, use `{arch}` and give each architecture a distinct destination. The installer saves the template for upgrades and includes it in launchd and in the startup command printed by `--no-start`. Helper paths must resolve to files separate from the macOS Runner.
 
