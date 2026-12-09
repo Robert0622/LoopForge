@@ -1,0 +1,8 @@
+{
+  "jobStatus": "success",
+  "pulled": 2,
+  "dispatched": 1,
+  "error": "",
+  "healthyRunCount": 1,
+  "healthyRunStatus": "succeeded"
+}

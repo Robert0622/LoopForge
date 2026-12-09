@@ -1,0 +1,68 @@
+{
+  "jobID": "job-1796785632535-3627",
+  "job2": "job-1796785632535-3627",
+  "staleIssue": "issue-1796785632490521518",
+  "healthyIssue": "issue-1796785632530708768",
+  "results": [
+    {
+      "n": "reopened issue keeps dangling workflowId",
+      "ok": true,
+      "d": "workflowId=stale-loop-1796785632474-6253 loopA=stale-loop-1796785632474-6253"
+    },
+    {
+      "n": "reopened issue is todo",
+      "ok": true,
+      "d": "status=todo"
+    },
+    {
+      "n": "mixed batch: job success",
+      "ok": true,
+      "d": "lastStatus=success err="
+    },
+    {
+      "n": "mixed batch: pulled=2",
+      "ok": true,
+      "d": "pulled=2"
+    },
+    {
+      "n": "mixed batch: dispatched=1 (healthy only)",
+      "ok": true,
+      "d": "dispatched=1"
+    },
+    {
+      "n": "healthy issue got one run",
+      "ok": true,
+      "d": "runs=1"
+    },
+    {
+      "n": "healthy run succeeded",
+      "ok": true,
+      "d": "status=succeeded"
+    },
+    {
+      "n": "stale issue started no run",
+      "ok": true,
+      "d": "runs=0"
+    },
+    {
+      "n": "execution recorded with runs=1",
+      "ok": true,
+      "d": "[{\"issueId\":\"issue-1796785632530708768\",\"issueTitle\":\"PR1991 健康需求\",\"runId\":\"run-1796785632557565045\"}]"
+    },
+    {
+      "n": "all-stale: job failed",
+      "ok": true,
+      "d": "lastStatus=failed"
+    },
+    {
+      "n": "all-stale: error names the issue",
+      "ok": true,
+      "d": "lastError=需求绑定的 LOOP 已不存在，无法派发：PR1991 全部失效需求"
+    },
+    {
+      "n": "all-stale: no run started",
+      "ok": true,
+      "d": "dispatched=undefined"
+    }
+  ]
+}
