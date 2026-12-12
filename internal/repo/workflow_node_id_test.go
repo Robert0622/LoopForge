@@ -41,3 +41,27 @@ func TestPublishWorkflowRejectsOverlongNodeID(t *testing.T) {
 		t.Fatalf("a node id at the storage width must publish: %v", err)
 	}
 }
+func TestRunArtifactKeepsFullMultibyteNodeID(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+
+	nodeID := strings.Repeat("节", domain.MaxWorkflowNodeIDLength)
+	run := domain.Run{
+		ID: "run-node-id-cn", Status: "succeeded",
+		Nodes:     map[string]*domain.NodeRun{nodeID: {NodeID: nodeID, Status: "succeeded"}},
+		Artifacts: []domain.Artifact{{ID: "art-node-id-cn", NodeID: nodeID, Name: "report", Path: "report.md", Content: "ok", Size: 2}},
+	}
+	if err := s.PutRun(run); err != nil {
+		t.Fatal(err)
+	}
+	stored, ok := s.Run("run-node-id-cn")
+	if !ok || len(stored.Artifacts) != 1 {
+		t.Fatalf("run artifacts = %#v (ok=%v)", stored.Artifacts, ok)
+	}
+	if got := stored.Artifacts[0].NodeID; got != nodeID {
+		t.Fatalf("artifact node id = %d characters, want the full %d-character id", len([]rune(got)), domain.MaxWorkflowNodeIDLength)
+	}
+}
