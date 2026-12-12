@@ -25,6 +25,12 @@ func ValidateResourceID(id string) error {
 	if utf8.RuneCountInString(id) > MaxResourceIDLength {
 		return errors.New("标识不能超过 64 个字符")
 	}
+	// Clients percent-encode ".", ".." (%2E / %2E%2E); the router then
+	// normalizes or rejects the path and the record is unreachable through
+	// its own /api/projects/:id and /api/agents/:id endpoints.
+	if id == "." || id == ".." {
+		return errors.New("标识不能为 . 或 ..")
+	}
 	for _, r := range id {
 		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(resourceIDReserved, r) {
 			return errors.New("标识不能包含空格或 / \\ ? # % 字符")
