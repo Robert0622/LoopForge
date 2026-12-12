@@ -362,7 +362,7 @@ function evoSOPRowHTML(s) {
         <span class="evo-sop-ver mono">${escapeHTML(s.currentVersion || 'v1')}</span>
         ${!s.enabled ? '<span class="evo-sop-paused-tag">已暂停</span>' : ''}
       </span>
-      <span class="evo-sop-row-note">${escapeHTML(s.lastRunNote || '暂无运行记录')}</span>
+      <span class="evo-sop-row-note" title="${escapeHTML(s.lastRunNote || '暂无运行记录')}">${escapeHTML(s.lastRunNote || '暂无运行记录')}</span>
     </button>
     <div class="evo-sop-row-pref">
       <button type="button" class="evo-sop-pref-trigger" data-evo-sop-pref-open="${escapeHTML(s.workflowId)}" title="${escapeHTML(lfT(`点击调整优化优先级、汇总周期与分析模型（当前：${evoSOPPrefsTitle(s.preferences)}）`, `Adjust optimization priorities, batch size and analysis model (current: ${evoSOPPrefsTitle(s.preferences)})`))}"${busy}>
