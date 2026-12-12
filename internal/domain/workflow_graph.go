@@ -6,9 +6,9 @@ import (
 )
 
 // MaxWorkflowNodeIDLength matches the node_id columns that persist a run
-// (run_nodes, run_events, run_artifacts are varchar(64)). A longer node id
-// still saves and publishes, but every run then fails while writing run_nodes
-// with the storage error "Data too long for column 'node_id'".
+// (run_nodes, run_events, run_artifacts are varchar(64)). A longer node id can
+// still be saved as a draft, but publishing the definition and starting a run
+// both reject it before any run_nodes write.
 const MaxWorkflowNodeIDLength = 64
 
 // ValidateWorkflowNodeID rejects a node id that cannot be persisted with a run.
