@@ -265,6 +265,11 @@
     [/^查看图片 (.+)$/, (_, name) => `View image ${name}`],
     [/^正在上传 (.+)$/, (_, name) => `Uploading ${name}`],
     [/^环境已不可用 · (.+)$/, (_, name) => `Environment unavailable · ${name}`],
+    // LOOP summary notes built in internal/httpapi/evolution_sop.go: the count,
+    // date, asset name or failure reason varies, so no dictionary key can match.
+    [/^休眠中（连续 (\d+) 次无收益，预计 (.+) 恢复）$/, (_, n, resume) => `Sleeping (no gain in ${nword(n, 'run', 'runs')} in a row; expected to resume ${resume})`],
+    [/^(手动修改|Chatbot 已调整)「(.+)」 · 等待新运行验证$/, (_, source, name) => `${source === '手动修改' ? 'Manual edit' : 'Adjusted in chat'} “${name}” · waiting for a new run to verify`],
+    [/^上次优化失败 · (.+)$/, (_, reason) => `Last optimization failed · ${translate(reason)}`],
     [/^运行 (.+) 的「(.+)」节点失败了，帮我分析具体卡在哪里、原因是什么、需要谁做什么。$/, (_, run, node) => `Run ${run}, node “${node}”, failed. Help me see where it is stuck, why, and who needs to do what.`],
     [/^运行 (.+) 的「(.+)」节点在等待人工确认，帮我分析具体卡在哪里、原因是什么、需要谁做什么。$/, (_, run, node) => `Run ${run}, node “${node}”, is waiting for approval. Help me see where it is stuck, why, and who needs to do what.`],
   ];
