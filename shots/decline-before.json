@@ -1,0 +1,27 @@
+{
+  "runId": "run-1797183906915584369",
+  "projectId": "dcl-1797183906858",
+  "before": {
+    "run": "running",
+    "think": "waiting_approval",
+    "thinkRecovery": "retry_decision_required",
+    "slow": "running",
+    "join": "pending"
+  },
+  "after": {
+    "run": "failed",
+    "think": "failed",
+    "thinkRecovery": "retry_decision_required",
+    "slow": "running",
+    "join": "pending"
+  },
+  "final": {
+    "run": "failed",
+    "think": "failed",
+    "thinkRecovery": "retry_decision_required",
+    "slow": "running",
+    "join": "pending"
+  },
+  "slowOutput": "",
+  "events": []
+}
